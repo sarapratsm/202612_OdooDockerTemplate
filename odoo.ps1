@@ -72,6 +72,14 @@ $envFile = Join-Path $Root "versions\$Version.env"
 if (-not (Test-Path $envFile)) { throw "No existe $envFile" }
 
 $env:ADDONS_PATH = $Addons
+
+# Destino del montaje dentro del contenedor (lo usa docker-compose.yml):
+#   - $Addons contiene módulos               -> /mnt/extra-addons
+#   - $Addons ES un módulo (__manifest__.py) -> /mnt/extra-addons/<nombre técnico>
+# Odoo solo ve módulos en subcarpetas de addons_path, y el nombre técnico es el de la
+# carpeta (lo usan los ids XML: school.xxx). Ver "Repositorios que son un único módulo" en el README.
+# TODO(human): calcular $env:ADDONS_TARGET
+$env:ADDONS_TARGET = '/mnt/extra-addons'
 $compose = @('compose', '--project-directory', $Root, '-f', (Join-Path $Root 'docker-compose.yml'),
              '--env-file', $envFile, '-p', "odoo$Version")
 

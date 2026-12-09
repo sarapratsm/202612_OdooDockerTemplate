@@ -34,7 +34,11 @@ services:
     command: ["--dev=${ODOO_DEV:-xml,qweb}"]
     volumes:
       - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
-      - ${ADDONS_PATH:-./addons}:/mnt/extra-addons
+      # Carpeta de addons del host (ADDONS_PATH) -> destino en el contenedor (ADDONS_TARGET):
+      #   /mnt/extra-addons           si la carpeta contiene módulos (por defecto)
+      #   /mnt/extra-addons/<módulo>  si la carpeta ES un módulo (__manifest__.py en la raíz)
+      # Ambas las define odoo.ps1 / odoo.sh. Ver "Repositorios que son un único módulo" en el README.
+      - ${ADDONS_PATH:-./addons}:${ADDONS_TARGET:-/mnt/extra-addons}
       - odoo-data:/var/lib/odoo
     restart: unless-stopped
 
