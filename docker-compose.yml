@@ -1,0 +1,43 @@
+# Plantilla común para todas las versiones de Odoo.
+# No se lanza directamente: usa odoo.ps1 / odoo.sh, que cargan versions/<versión>.env
+# y ponen el nombre de proyecto (odoo15, odoo16, ...) para aislar contenedores y volúmenes.
+
+services:
+  db:
+    image: postgres:${PG_VERSION:?Falta PG_VERSION}
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+      POSTGRES_DB: postgres
+    ports:
+      - "${PG_PORT:?Falta PG_PORT}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U odoo -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  odoo:
+    image: odoo:${ODOO_VERSION:?Falta ODOO_VERSION}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${ODOO_PORT:?Falta ODOO_PORT}:8069"
+    environment:
+      HOST: db
+      USER: odoo
+      PASSWORD: odoo
+    command: ["--dev=${ODOO_DEV:-xml,qweb}"]
+    volumes:
+      - ./config/odoo.conf:/etc/odoo/odoo.conf:ro
+      - ${ADDONS_PATH:-./addons}:/mnt/extra-addons
+      - odoo-data:/var/lib/odoo
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  odoo-data:
