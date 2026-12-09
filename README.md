@@ -65,6 +65,45 @@ Después abre la URL y crea una base de datos desde el gestor de bases de datos 
 
 Si lo lanzas desde la propia carpeta de la plantilla sin `-Addons`, se monta la carpeta `addons/` vacía de la plantilla.
 
+### Repositorios que son un único módulo
+
+> **En desarrollo.** El mecanismo ya está en `docker-compose.yml` y `odoo.ps1`, pero falta la detección automática en `odoo.ps1` (marcada con `TODO(human)`) y llevarla a `odoo.sh`. Hasta entonces, el destino siempre es `/mnt/extra-addons` y todo funciona como antes.
+
+Odoo busca módulos en las **subcarpetas** de su `addons_path` (`/mnt/extra-addons`), y el **nombre técnico** del módulo es el nombre de su carpeta. Eso encaja con los repositorios que contienen varios módulos:
+
+```
+mi-repo/                    →  /mnt/extra-addons/
+├── modulo_a/                    ├── modulo_a/   ✔
+└── modulo_b/                    └── modulo_b/   ✔
+```
+
+Pero no con los repositorios que **son** un módulo (con el `__manifest__.py` en la raíz):
+
+```
+SGE_P1_Odoo_modul_school/   →  /mnt/extra-addons/
+├── __manifest__.py              ├── __manifest__.py   ✘ Odoo no lo ve
+└── models/                      └── models/
+```
+
+Para estos casos, el destino del montaje es configurable con la variable `ADDONS_TARGET`:
+
+| `ADDONS_TARGET` | Cuándo | Resultado en el contenedor |
+|-----------------|--------|----------------------------|
+| `/mnt/extra-addons` (por defecto) | Carpeta que contiene módulos | `/mnt/extra-addons/<cada módulo>` |
+| `/mnt/extra-addons/<nombre>` | Carpeta que es un módulo | `/mnt/extra-addons/school/__manifest__.py` ✔ |
+
+Así no hace falta copiar el módulo, crear enlaces ni worktrees: sigues editando en tu repositorio y Docker crea la carpeta `school` solo dentro del contenedor.
+
+Cómo funciona:
+
+- `docker-compose.yml` monta `${ADDONS_PATH}` en `${ADDONS_TARGET:-/mnt/extra-addons}`.
+- El script define `ADDONS_TARGET` antes de llamar a `docker compose`.
+- `<nombre>` tiene que ser el **nombre técnico** del módulo (el que usan los ids XML, `school.xxx`). No se puede sacar del manifest, porque su `'name'` es solo la etiqueta visible.
+
+> Los enlaces simbólicos o *junctions* de Windows no sirven para esto: Docker Desktop monta la carpeta en Linux, donde una ruta `C:\...` no existe.
+
+> Si cambias de un destino a otro con Odoo levantado, haz `down` y después `up`: el montaje solo se aplica al crear el contenedor.
+
 ## Uso desde WSL
 
 Si tus repositorios están dentro de WSL, clona allí la plantilla **una sola vez**, junto a ellos, y usa `odoo.sh`:
