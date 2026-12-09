@@ -4,13 +4,14 @@
 #   ./odoo.sh up                                  # desde un repo: detecta versión y usa la carpeta actual
 #   ./odoo.sh up -v 17 -a ~/repos/mi-repo
 #   ./odoo.sh update -v 17 -d pruebas -m mi_modulo
+#   ./odoo.sh up -v 18 -n school                  # repo que es un único módulo
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOF'
-Uso: odoo.sh <comando> [-v versión] [-a carpeta_addons] [-d base_de_datos] [-m modulos]
+Uso: odoo.sh <comando> [-v versión] [-a carpeta_addons] [-d base_de_datos] [-m modulos] [-n nombre_modulo]
 
 Comandos:
   up        Crea/arranca los contenedores
@@ -24,17 +25,22 @@ Comandos:
   update    Actualiza módulos (-d -m a,b)
   psql      Abre psql (-d opcional)
   destroy   Borra contenedores Y DATOS (bases de datos y filestore) de esa versión
+
+Repositorio que es un único módulo (__manifest__.py en la raíz):
+  -n <nombre>  nombre técnico con el que se monta (por defecto, el de la carpeta).
+               install/update lo usan si no se indica -m.
 EOF
 }
 
 CMD="${1:-help}"; shift || true
-VERSION=""; ADDONS=""; DB=""; MODULE=""
-while getopts "v:a:d:m:" opt; do
+VERSION=""; ADDONS=""; DB=""; MODULE=""; MODULE_NAME=""
+while getopts "v:a:d:m:n:" opt; do
   case $opt in
     v) VERSION="$OPTARG" ;;
     a) ADDONS="$OPTARG" ;;
     d) DB="$OPTARG" ;;
     m) MODULE="$OPTARG" ;;
+    n) MODULE_NAME="$OPTARG" ;;
     *) usage; exit 1 ;;
   esac
 done
@@ -57,6 +63,22 @@ ENV_FILE="$ROOT/versions/$VERSION.env"
 [[ -f "$ENV_FILE" ]] || { echo "No existe $ENV_FILE" >&2; exit 1; }
 
 export ADDONS_PATH="$ADDONS"
+
+# Destino del montaje dentro del contenedor (lo usa docker-compose.yml):
+#   - $ADDONS contiene módulos               -> /mnt/extra-addons
+#   - $ADDONS ES un módulo (__manifest__.py) -> /mnt/extra-addons/<nombre técnico>
+# Odoo solo ve módulos en subcarpetas de addons_path, y el nombre técnico es el de la
+# carpeta (lo usan los ids XML: school.xxx). Ver "Repositorios que son un único módulo" en el README.
+if [[ -f "$ADDONS/__manifest__.py" ]]; then
+  if [[ -z "$MODULE_NAME" ]]; then
+    MODULE_NAME="$(basename "$ADDONS")"
+    echo "La carpeta es un módulo: se monta como '$MODULE_NAME' (cámbialo con -n)."
+  fi
+  export ADDONS_TARGET="/mnt/extra-addons/$MODULE_NAME"
+  if [[ -z "$MODULE" ]]; then MODULE="$MODULE_NAME"; fi
+else
+  export ADDONS_TARGET="/mnt/extra-addons"
+fi
 compose() {
   docker compose --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" \
     --env-file "$ENV_FILE" -p "odoo$VERSION" "$@"
@@ -70,7 +92,7 @@ case "$CMD" in
   up)
     compose up -d
     echo
-    echo "Odoo $VERSION.0 -> http://localhost:$PORT   (addons: $ADDONS)"
+    echo "Odoo $VERSION.0 -> http://localhost:$PORT   (addons: $ADDONS -> $ADDONS_TARGET)"
     echo "PostgreSQL     -> localhost:$PG_PORT  usuario/clave: odoo/odoo"
     ;;
   down)    compose down ;;

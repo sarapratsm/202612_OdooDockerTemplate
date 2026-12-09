@@ -67,7 +67,25 @@ Si lo lanzas desde la propia carpeta de la plantilla sin `-Addons`, se monta la 
 
 ### Repositorios que son un único módulo
 
-> **En desarrollo.** El mecanismo ya está en `docker-compose.yml` y `odoo.ps1`, pero falta la detección automática en `odoo.ps1` (marcada con `TODO(human)`) y llevarla a `odoo.sh`. Hasta entonces, el destino siempre es `/mnt/extra-addons` y todo funciona como antes.
+Si la carpeta de addons tiene un `__manifest__.py` en la raíz, el script la trata como **un módulo** y la monta como subcarpeta con su nombre técnico:
+
+```powershell
+# Desde la carpeta del repositorio
+C:\ruta\a\202612_OdooDockerTemplate\odoo.ps1 up -ModuleName school
+C:\ruta\a\202612_OdooDockerTemplate\odoo.ps1 install -ModuleName school -Database prueba
+```
+
+```bash
+/ruta/a/202612_OdooDockerTemplate/odoo.sh up -n school
+/ruta/a/202612_OdooDockerTemplate/odoo.sh install -n school -d prueba
+```
+
+- `-ModuleName` / `-n`: nombre técnico del módulo. Si no lo indicas, se usa **el nombre de la carpeta** y el script te avisa (`La carpeta es un módulo: se monta como '...'`). Indícalo siempre que la carpeta del repositorio no se llame igual que el módulo (p. ej. `SGE_P1_Odoo_modul_school` → `school`).
+- `install` / `update`: si no pasas `-Module` / `-m`, usan ese mismo módulo.
+- Pasa siempre el mismo `-ModuleName` en todos los comandos: si cambia, `up` recrea el contenedor con otro montaje y Odoo verá un módulo distinto.
+- Al arrancar, el script muestra el montaje: `addons: C:\...\SGE_P1_Odoo_modul_school -> /mnt/extra-addons/school`.
+
+#### Por qué hace falta
 
 Odoo busca módulos en las **subcarpetas** de su `addons_path` (`/mnt/extra-addons`), y el **nombre técnico** del módulo es el nombre de su carpeta. Eso encaja con los repositorios que contienen varios módulos:
 
@@ -85,7 +103,9 @@ SGE_P1_Odoo_modul_school/   →  /mnt/extra-addons/
 └── models/                      └── models/
 ```
 
-Para estos casos, el destino del montaje es configurable con la variable `ADDONS_TARGET`:
+#### Cómo funciona
+
+El destino del montaje dentro del contenedor es la variable `ADDONS_TARGET`:
 
 | `ADDONS_TARGET` | Cuándo | Resultado en el contenedor |
 |-----------------|--------|----------------------------|
@@ -94,15 +114,15 @@ Para estos casos, el destino del montaje es configurable con la variable `ADDONS
 
 Así no hace falta copiar el módulo, crear enlaces ni worktrees: sigues editando en tu repositorio y Docker crea la carpeta `school` solo dentro del contenedor.
 
-Cómo funciona:
-
 - `docker-compose.yml` monta `${ADDONS_PATH}` en `${ADDONS_TARGET:-/mnt/extra-addons}`.
-- El script define `ADDONS_TARGET` antes de llamar a `docker compose`.
-- `<nombre>` tiene que ser el **nombre técnico** del módulo (el que usan los ids XML, `school.xxx`). No se puede sacar del manifest, porque su `'name'` es solo la etiqueta visible.
+- `odoo.ps1` / `odoo.sh` definen las dos variables antes de llamar a `docker compose`: si hay `__manifest__.py` en la raíz, `ADDONS_TARGET=/mnt/extra-addons/<ModuleName>`; si no, `/mnt/extra-addons`.
+- `<nombre>` tiene que ser el **nombre técnico** del módulo (el que usan los ids XML, `school.xxx`). No se puede sacar del manifest, porque su `'name'` es solo la etiqueta visible; por eso se pide con `-ModuleName`.
 
-> Los enlaces simbólicos o *junctions* de Windows no sirven para esto: Docker Desktop monta la carpeta en Linux, donde una ruta `C:\...` no existe.
+#### A tener en cuenta
 
-> Si cambias de un destino a otro con Odoo levantado, haz `down` y después `up`: el montaje solo se aplica al crear el contenedor.
+- **Un repositorio de un único módulo cada vez por versión.** Si lanzas `up` desde otro repositorio con la misma versión, el contenedor de Odoo se recrea con el nuevo montaje (las bases de datos se conservan). Si necesitas varios módulos a la vez, ponlos como subcarpetas de una misma carpeta y pásala con `-Addons`.
+- **Detección de versión:** solo funciona si el manifest usa el formato de Odoo, `'version': '18.0.x.y.z'`. Con una versión libre como `'3.0'`, indica la versión con `-Version` / `-v`.
+- Los enlaces simbólicos o *junctions* de Windows no sirven como alternativa: Docker Desktop monta la carpeta en Linux, donde una ruta `C:\...` no existe.
 
 ## Uso desde WSL
 
@@ -164,7 +184,7 @@ odoo update -d prueba -m mi_modulo
 | `psql` | `odoo.ps1 psql -Database prueba` | `odoo.sh psql -d prueba` | Abre `psql` |
 | `destroy` | `odoo.ps1 destroy` | `odoo.sh destroy` | **Borra contenedores y datos** (bases de datos y filestore) de esa versión; pide confirmación |
 
-Todos aceptan `-Version`/`-v` y `-Addons`/`-a`; si no se indican, se detectan como en `up`.
+Todos aceptan `-Version`/`-v` y `-Addons`/`-a`; si no se indican, se detectan como en `up`. En repositorios que son un único módulo, también `-ModuleName`/`-n` (ver [Repositorios que son un único módulo](#repositorios-que-son-un-único-módulo)).
 
 ## Conectarse a PostgreSQL desde fuera
 

@@ -9,6 +9,11 @@
 .EXAMPLE
   .\odoo.ps1 up -Version 17 -Addons C:\GitRepos\mi-repo
   .\odoo.ps1 update -Version 17 -Database pruebas -Module mi_modulo
+
+.EXAMPLE
+  # Repositorio que es un único módulo (__manifest__.py en la raíz)
+  .\odoo.ps1 up -Version 18 -ModuleName school
+  .\odoo.ps1 install -Version 18 -ModuleName school -Database pruebas
 #>
 param(
     [Parameter(Position = 0)]
@@ -20,7 +25,11 @@ param(
 
     [string]$Addons,
     [string]$Database,
-    [string]$Module
+    [string]$Module,
+
+    # Nombre técnico del módulo cuando la carpeta de addons ES un módulo.
+    # Si no se indica, se usa el nombre de la carpeta.
+    [string]$ModuleName
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +50,10 @@ Comandos:
   update    Actualiza módulos (-Database -Module a,b)
   psql      Abre psql (-Database opcional)
   destroy   Borra contenedores Y DATOS (bases de datos y filestore) de esa versión
+
+Repositorio que es un único módulo (__manifest__.py en la raíz):
+  -ModuleName <nombre>  nombre técnico con el que se monta (por defecto, el de la carpeta).
+                        install/update lo usan si no se indica -Module.
 '@
 }
 
@@ -78,8 +91,16 @@ $env:ADDONS_PATH = $Addons
 #   - $Addons ES un módulo (__manifest__.py) -> /mnt/extra-addons/<nombre técnico>
 # Odoo solo ve módulos en subcarpetas de addons_path, y el nombre técnico es el de la
 # carpeta (lo usan los ids XML: school.xxx). Ver "Repositorios que son un único módulo" en el README.
-# TODO(human): calcular $env:ADDONS_TARGET
-$env:ADDONS_TARGET = '/mnt/extra-addons'
+if (Test-Path (Join-Path $Addons '__manifest__.py')) {
+    if (-not $ModuleName) {
+        $ModuleName = Split-Path $Addons -Leaf
+        Write-Host "La carpeta es un módulo: se monta como '$ModuleName' (cámbialo con -ModuleName)." -ForegroundColor Yellow
+    }
+    $env:ADDONS_TARGET = "/mnt/extra-addons/$ModuleName"
+    if (-not $Module) { $Module = $ModuleName }
+} else {
+    $env:ADDONS_TARGET = '/mnt/extra-addons'
+}
 $compose = @('compose', '--project-directory', $Root, '-f', (Join-Path $Root 'docker-compose.yml'),
              '--env-file', $envFile, '-p', "odoo$Version")
 
@@ -99,7 +120,7 @@ switch ($Command) {
     'up' {
         Invoke-Compose @('up', '-d')
         Write-Host ""
-        Write-Host "Odoo $Version.0 -> http://localhost:$port   (addons: $Addons)" -ForegroundColor Green
+        Write-Host "Odoo $Version.0 -> http://localhost:$port   (addons: $Addons -> $env:ADDONS_TARGET)" -ForegroundColor Green
         Write-Host "PostgreSQL     -> localhost:$pgPort  usuario/clave: odoo/odoo" -ForegroundColor Green
     }
     'down'    { Invoke-Compose @('down') }
